@@ -1,0 +1,16 @@
+{
+  "name": "netflav 源",
+  "apiVersion": 2,
+  "sources": [
+    {
+      "key": "netflav",
+      "name": "Netflav",
+      "version": "0.0.1",
+      "minAppVersion": "0.13.6",
+      "type": "video",
+      "category": "jav",
+      "file": "netflav.js",
+      "description": "JAV 视频，支持热门列表、搜索与 HLS 播放"
+    }
+  ]
+}
