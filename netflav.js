@@ -1,18 +1,20 @@
-/* Netflav.com page data; page markup is Next.js, real data lives in __NEXT_DATA__. */
+/* Netflav.com page data; page markup is Next.js, real data lives in __NEXT_DATA__.
+   Work ids in URLs are 10-char tokens, not the 24-char _id in JSON; cards are
+   therefore parsed from the DOM and covers are matched from JSON by title. */
 Park.register({
   i18n: {
     en: {"JAV 视频，支持热门列表、搜索与 HLS 播放": "JAV videos with popular feeds, search and HLS playback"},
     ja: {"JAV 视频，支持热门列表、搜索与 HLS 播放": "JAV 動画、人気リスト・検索・HLS 再生に対応"},
     ko: {"JAV 视频，支持热门列表、搜索与 HLS 播放": "JAV 동영상, 인기 목록, 검색 및 HLS 재생 지원"},
   },
-  key: 'netflav', name: 'Netflav', version: '0.0.1', minAppVersion: '0.13.6', type: 'video', category: 'jav',
+  key: 'netflav', name: 'Netflav', version: '0.0.2', minAppVersion: '0.13.6', type: 'video', category: 'jav',
   color: '#E91E63', description: 'JAV 视频，支持热门列表、搜索与 HLS 播放',
   homepage: 'https://netflav.com', domains: ['netflav.com'], language: 'zh-Hant',
   network: {mode: 'browser', origin: 'https://netflav.com', vpnHint: true},
   media: {mode: 'native', scope: 'session', origin: 'https://netflav.com'},
   imageHeaders: {Referer: 'https://netflav.com/'},
-  linkPatterns: ['netflav\\.com/video\\?id=([A-Za-z0-9]{16,32})'],
-  idPattern: '^[A-Za-z0-9]{16,32}$', idExample: '6b345f8d444fe8001c067283',
+  linkPatterns: ['netflav\\.com/video\\?id=([A-Za-z0-9]{6,32})'],
+  idPattern: '^[A-Za-z0-9]{6,32}$', idExample: 'yqTpfrgRkA',
   feeds: [{key: 'trending', label: '熱門'}, {key: 'censored', label: '有碼'},
     {key: 'uncensored', label: '無碼'}, {key: 'chinese', label: '中文字幕'}],
   defaultFeed: 'trending',
@@ -24,7 +26,7 @@ Park.register({
   },
   validId(id) {
     const value = String(id);
-    if (!/^[A-Za-z0-9]{16,32}$/.test(value)) throw Park.error('NOT_FOUND', '影片編號無效');
+    if (!/^[A-Za-z0-9]{6,32}$/.test(value)) throw Park.error('NOT_FOUND', '影片編號無效');
     return value;
   },
   async getPage(path, params = {}) {
@@ -37,34 +39,44 @@ Park.register({
     if (!state) throw Park.error('PARSE', '頁面數據解析失敗');
     return {doc, state};
   },
-  cards(docs) {
-    const items = [];
+  cards(doc, docs) {
+    const coverByTitle = new Map();
     for (const entry of docs || []) {
-      const id = String(entry._id || '');
       const title = String(entry.title_zh || entry.title_en || entry.title || '').trim();
       const cover = String(entry.preview_hp || entry.preview || '').trim();
-      if (!/^[A-Za-z0-9]{16,32}$/.test(id) || !title) continue;
-      items.push({id, title, cover: /^https:\/\//.test(cover) ? cover : '', coverAspect: 16 / 9,
-        duration: entry.duration ? String(entry.duration) : '', ...this.identity(entry.code)});
+      if (title && /^https:\/\//.test(cover)) coverByTitle.set(title, cover);
+    }
+    const items = [];
+    for (const cell of doc.querySelectorAll('.grid_0_cell')) {
+      const anchor = cell.querySelector('a[href*="/video?id="]');
+      const match = anchor && /\/video\?id=([A-Za-z0-9]{6,32})/.exec(anchor.getAttribute('href') || '');
+      const title = Park.html.text(cell.querySelector('.grid_0_title')).replace(/\s+/g, ' ').trim();
+      if (!match || !title || items.some(i => i.id === match[1])) continue;
+      const img = cell.querySelector('img[src], img[data-src]');
+      const domCover = img && (img.getAttribute('data-src') || img.getAttribute('src'));
+      const cover = /^https:\/\//.test(domCover || '') ? domCover : (coverByTitle.get(title) || '');
+      items.push({id: match[1], title, cover, coverAspect: 16 / 9, duration: '', workCode: '', editions: []});
     }
     return items;
   },
   async feed(key, req) {
-    const {state} = await this.getPage('/', {});
+    const {doc, state} = await this.getPage('/', {});
     const section = state[key];
     const docs = section && Array.isArray(section.docs) ? section.docs : [];
-    if (!docs.length) throw Park.error('PARSE', '列表解析失敗');
-    return {items: this.cards(docs), page: 1, totalPages: 1, hasNext: false};
+    const items = this.cards(doc, docs);
+    if (!items.length) throw Park.error('PARSE', '列表解析失敗');
+    return {items, page: 1, totalPages: 1, hasNext: false};
   },
   async search(req) {
     const keyword = String(req.keyword || '').trim();
     if (!keyword) return {items: [], page: 1, totalPages: 1, hasNext: false};
     const page = Math.max(1, Math.floor(Number(req.page) || 1));
-    const {state} = await this.getPage('/search', {q: keyword, page});
+    const {doc, state} = await this.getPage('/search', {q: keyword, page});
     const section = state.search || {};
     const docs = Array.isArray(section.docs) ? section.docs : [];
     const pages = Math.max(1, Number(section.pages) || 1);
-    return {items: this.cards(docs), page, totalPages: pages, hasNext: page < pages};
+    const items = this.cards(doc, docs);
+    return {items, page, totalPages: pages, hasNext: page < pages};
   },
   async detail(id) {
     id = this.validId(id);
