@@ -1,13 +1,14 @@
 /* Netflav.com page data; page markup is Next.js, real data lives in __NEXT_DATA__.
    Work ids in URLs are 10-char tokens, not the 24-char _id in JSON; cards are
-   therefore parsed from the DOM and covers are matched from JSON by title. */
+   therefore parsed from the DOM. Covers: JSON cover table across all sections,
+   falling back to the dmm URL derived from the work code. */
 Park.register({
   i18n: {
     en: {"JAV 视频，支持热门列表、搜索与 HLS 播放": "JAV videos with popular feeds, search and HLS playback"},
     ja: {"JAV 视频，支持热门列表、搜索与 HLS 播放": "JAV 動画、人気リスト・検索・HLS 再生に対応"},
     ko: {"JAV 视频，支持热门列表、搜索与 HLS 播放": "JAV 동영상, 인기 목록, 검색 및 HLS 재생 지원"},
   },
-  key: 'netflav', name: 'Netflav', version: '0.0.3', minAppVersion: '0.13.6', type: 'video', category: 'jav',
+  key: 'netflav', name: 'Netflav', version: '0.0.4', minAppVersion: '0.13.6', type: 'video', category: 'jav',
   color: '#E91E63', description: 'JAV 视频，支持热门列表、搜索与 HLS 播放',
   homepage: 'https://netflav.com', domains: ['netflav.com'], language: 'zh-Hant',
   network: {mode: 'browser', origin: 'https://netflav.com', vpnHint: true},
@@ -43,12 +44,25 @@ Park.register({
     const match = /[A-Za-z]{2,12}-\d{2,8}[A-Za-z]?/.exec(String(text || ''));
     return match ? match[0].toUpperCase() : '';
   },
-  cards(doc, docs) {
+  dmmCover(code) {
+    const match = /^([A-Za-z]{2,12})-(\d{2,8})$/.exec(String(code || ''));
+    if (!match) return '';
+    const maker = match[1].toLowerCase();
+    const num = String(Number(match[2])).padStart(5, '0');
+    return 'https://pics.dmm.co.jp/digital/video/' + maker + num + '/' + maker + num + 'pl.jpg';
+  },
+  cards(doc, state, key) {
     const coverByCode = new Map();
-    for (const entry of docs || []) {
-      const code = this.codeOf(entry.code || entry.title_zh || entry.title_en || entry.title);
-      const cover = String(entry.preview_hp || entry.preview || '').trim();
-      if (code && /^https:\/\//.test(cover)) coverByCode.set(code, cover);
+    const addDocs = (list) => {
+      for (const entry of list || []) {
+        const code = this.codeOf(entry.code || entry.title_zh || entry.title_en || entry.title);
+        const cover = String(entry.preview_hp || entry.preview || '').trim();
+        if (code && /^https:\/\//.test(cover) && !coverByCode.has(code)) coverByCode.set(code, cover);
+      }
+    };
+    for (const name of ['trending', 'censored', 'uncensored', 'chinese', 'search']) {
+      const section = (state || {})[name];
+      if (section && Array.isArray(section.docs)) addDocs(section.docs);
     }
     const items = [];
     for (const cell of doc.querySelectorAll('.grid_0_cell')) {
@@ -58,16 +72,16 @@ Park.register({
       if (!match || !title || items.some(i => i.id === match[1])) continue;
       const img = cell.querySelector('img[src], img[data-src]');
       const domCover = img && (img.getAttribute('data-src') || img.getAttribute('src'));
-      const cover = /^https:\/\//.test(domCover || '') ? domCover : (coverByCode.get(this.codeOf(title)) || '');
-      items.push({id: match[1], title, cover, coverAspect: 16 / 9, duration: '', workCode: this.codeOf(title), editions: []});
+      const code = this.codeOf(title);
+      const cover = /^https:\/\//.test(domCover || '') ? domCover
+        : (coverByCode.get(code) || this.dmmCover(code));
+      items.push({id: match[1], title, cover, coverAspect: 16 / 9, duration: '', workCode: code, editions: []});
     }
     return items;
   },
   async feed(key, req) {
     const {doc, state} = await this.getPage('/', {});
-    const section = state[key];
-    const docs = section && Array.isArray(section.docs) ? section.docs : [];
-    const items = this.cards(doc, docs);
+    const items = this.cards(doc, state, key);
     if (!items.length) throw Park.error('PARSE', '列表解析失敗');
     return {items, page: 1, totalPages: 1, hasNext: false};
   },
@@ -77,9 +91,8 @@ Park.register({
     const page = Math.max(1, Math.floor(Number(req.page) || 1));
     const {doc, state} = await this.getPage('/search', {q: keyword, page});
     const section = state.search || {};
-    const docs = Array.isArray(section.docs) ? section.docs : [];
     const pages = Math.max(1, Number(section.pages) || 1);
-    const items = this.cards(doc, docs);
+    const items = this.cards(doc, state, 'search');
     return {items, page, totalPages: pages, hasNext: page < pages};
   },
   async detail(id) {
