@@ -7,7 +7,7 @@ Park.register({
     ja: {"JAV 视频，支持热门列表、搜索与 HLS 播放": "JAV 動画、人気リスト・検索・HLS 再生に対応"},
     ko: {"JAV 视频，支持热门列表、搜索与 HLS 播放": "JAV 동영상, 인기 목록, 검색 및 HLS 재생 지원"},
   },
-  key: 'netflav', name: 'Netflav', version: '0.0.2', minAppVersion: '0.13.6', type: 'video', category: 'jav',
+  key: 'netflav', name: 'Netflav', version: '0.0.3', minAppVersion: '0.13.6', type: 'video', category: 'jav',
   color: '#E91E63', description: 'JAV 视频，支持热门列表、搜索与 HLS 播放',
   homepage: 'https://netflav.com', domains: ['netflav.com'], language: 'zh-Hant',
   network: {mode: 'browser', origin: 'https://netflav.com', vpnHint: true},
@@ -39,12 +39,16 @@ Park.register({
     if (!state) throw Park.error('PARSE', '頁面數據解析失敗');
     return {doc, state};
   },
+  codeOf(text) {
+    const match = /[A-Za-z]{2,12}-\d{2,8}[A-Za-z]?/.exec(String(text || ''));
+    return match ? match[0].toUpperCase() : '';
+  },
   cards(doc, docs) {
-    const coverByTitle = new Map();
+    const coverByCode = new Map();
     for (const entry of docs || []) {
-      const title = String(entry.title_zh || entry.title_en || entry.title || '').trim();
+      const code = this.codeOf(entry.code || entry.title_zh || entry.title_en || entry.title);
       const cover = String(entry.preview_hp || entry.preview || '').trim();
-      if (title && /^https:\/\//.test(cover)) coverByTitle.set(title, cover);
+      if (code && /^https:\/\//.test(cover)) coverByCode.set(code, cover);
     }
     const items = [];
     for (const cell of doc.querySelectorAll('.grid_0_cell')) {
@@ -54,8 +58,8 @@ Park.register({
       if (!match || !title || items.some(i => i.id === match[1])) continue;
       const img = cell.querySelector('img[src], img[data-src]');
       const domCover = img && (img.getAttribute('data-src') || img.getAttribute('src'));
-      const cover = /^https:\/\//.test(domCover || '') ? domCover : (coverByTitle.get(title) || '');
-      items.push({id: match[1], title, cover, coverAspect: 16 / 9, duration: '', workCode: '', editions: []});
+      const cover = /^https:\/\//.test(domCover || '') ? domCover : (coverByCode.get(this.codeOf(title)) || '');
+      items.push({id: match[1], title, cover, coverAspect: 16 / 9, duration: '', workCode: this.codeOf(title), editions: []});
     }
     return items;
   },
