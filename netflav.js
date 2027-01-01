@@ -8,7 +8,8 @@ Park.register({
     ja: {"JAV 视频，支持热门列表、搜索与 HLS 播放": "JAV 動画、人気リスト・検索・HLS 再生に対応"},
     ko: {"JAV 视频，支持热门列表、搜索与 HLS 播放": "JAV 동영상, 인기 목록, 검색 및 HLS 재생 지원"},
   },
-  key: 'netflav', name: 'Netflav', version: '0.0.4', minAppVersion: '0.13.6', type: 'video', category: 'jav',
+  key: 'netflav', name: 'Netflav', version: '0.0.5', minAppVersion: '0.13.6', type: 'video', category: 'jav',
+  thumbnails: true,
   color: '#E91E63', description: 'JAV 视频，支持热门列表、搜索与 HLS 播放',
   homepage: 'https://netflav.com', domains: ['netflav.com'], language: 'zh-Hant',
   network: {mode: 'browser', origin: 'https://netflav.com', vpnHint: true},
@@ -118,6 +119,20 @@ Park.register({
       description: String(data.description || '').trim(), duration: String(data.duration || ''),
       authors: names, tags: tags.length ? [{namespace: 'tag', label: '標籤', tags}] : [],
       variants: [], related: []};
+  },
+  async thumbnails(id, page) {
+    id = this.validId(id);
+    const {state} = await this.getPage('/video', {id});
+    const data = state.video && state.video.data;
+    const list = (data && (data.previewImages || data.previewImagesUrl)) || [];
+    const urls = [];
+    for (const raw of Array.isArray(list) ? list : []) {
+      const url = typeof raw === 'string' ? raw : String((raw && raw.url) || '');
+      if (/^https:\/\//.test(url) && !urls.includes(url)) urls.push(url);
+    }
+    const size = 20;
+    const start = Math.max(0, (Math.floor(Number(page) || 1) - 1) * size);
+    return {thumbnails: urls.slice(start, start + size), hasNext: start + size < urls.length};
   },
   async videos(id) {
     id = this.validId(id);
