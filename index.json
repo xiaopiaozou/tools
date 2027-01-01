@@ -5,7 +5,8 @@
     {
       "key": "netflav",
       "name": "Netflav",
-      "version": "0.0.5",
+      "version": "0.0.6",
+      "apiVersion": 2,
       "minAppVersion": "0.13.6",
       "type": "video",
       "category": "jav",
